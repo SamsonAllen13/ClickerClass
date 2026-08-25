@@ -24,14 +24,14 @@ namespace ClickerClass.Tiles.Mice
 			}
 		}
 
-
 		public override void SetStaticDefaults()
 		{
 			Main.tileLighted[Type] = true;
 			Main.tileFrameImportant[Type] = true;
 			Main.tileNoAttach[Type] = true;
 			Main.tileLavaDeath[Type] = true;
-			TileID.Sets.DisableSmartCursor[Type] = true;
+
+			TileID.Sets.MultiTileSway[Type] = true;
 
 			TileObjectData.newTile.CopyFrom(TileObjectData.GetTileData(TileID.HangingLanterns, 0));
 			TileObjectData.newTile.StyleLineSkip = 2;
@@ -57,40 +57,35 @@ namespace ClickerClass.Tiles.Mice
 
 		public override void SetDrawPositions(int i, int j, ref int width, ref int offsetY, ref int height, ref short tileFrameX, ref short tileFrameY)
 		{
-			Tile tile = Main.tile[i, j];
-			TileObjectData data = TileObjectData.GetTileData(tile);
-			int topLeftX = i - tile.TileFrameX / 18 % data.Width;
-			int topLeftY = j - tile.TileFrameY / 18 % data.Height;
-			if (WorldGen.IsBelowANonHammeredPlatform(topLeftX, topLeftY))
-			{
-				offsetY -= 8;
-			}
+			//The IsBelowANonHammeredPlatform shebang isn't needed with MultiTileSway
+
+			//Due to MultiTileVine rendering the tile 2 pixels higher than expected for modded tiles using TileObjectData.DrawYOffset, we need to add 2 to fix the math for correct drawing
+			offsetY += 2;
 		}
 
-		public override void PostDraw(int i, int j, SpriteBatch spriteBatch)
+		public override bool PreDraw(int i, int j, SpriteBatch spriteBatch)
 		{
 			Tile tile = Main.tile[i, j];
-			if (!TileDrawing.IsVisible(tile))
+
+			if (TileObjectData.IsTopLeft(tile))
 			{
-				return;
+				Main.instance.TilesRenderer.AddSpecialPoint(i, j, TileDrawing.TileCounterType.MultiTileVine);
 			}
 
+			return false;
+		}
+
+		public override void AdjustMultiTileVineParameters(int i, int j, ref float? overrideWindCycle, ref float windPushPowerX, ref float windPushPowerY, ref bool dontRotateTopTiles, ref float totalWindMultiplier, ref Texture2D glowTexture, ref Color glowColor)
+		{
+			Tile tile = Main.tile[i, j];
 			if (tile.TileFrameX < 18)
 			{
-				Vector2 zero = new Vector2(Main.offScreenRange, Main.offScreenRange);
-				if (Main.drawToScreen)
-				{
-					zero = Vector2.Zero;
-				}
-
-				short frameX = tile.TileFrameX;
-				short frameY = tile.TileFrameY;
-				int width = 16;
-				int offsetY = 0;
-				int height = 16;
-				TileLoader.SetDrawPositions(i, j, ref width, ref offsetY, ref height, ref frameX, ref frameY);
-				spriteBatch.Draw(glowmaskAsset.Value.Value, new Vector2(i * 16 - (int)Main.screenPosition.X, j * 16 - (int)Main.screenPosition.Y + offsetY) + zero, new Rectangle(frameX, frameY, width, height), Color.White, 0f, Vector2.Zero, 1f, SpriteEffects.None, 0);
+				glowTexture = glowmaskAsset.Value.Value;
 			}
+
+			windPushPowerY = 0;
+			overrideWindCycle = null;
+			dontRotateTopTiles = true;
 		}
 
 		public override void HitWire(int i, int j)

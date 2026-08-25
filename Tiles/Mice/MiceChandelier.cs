@@ -16,7 +16,6 @@ namespace ClickerClass.Tiles.Mice
 {
 	public class MiceChandelier : ModTile
 	{
-		public const int DrawOffsetY = -2;
 		public static Lazy<Asset<Texture2D>> glowmaskAsset;
 
 		public override void Load()
@@ -27,13 +26,13 @@ namespace ClickerClass.Tiles.Mice
 			}
 		}
 
-
 		public override void SetStaticDefaults()
 		{
 			Main.tileLighted[Type] = true;
 			Main.tileFrameImportant[Type] = true;
 			Main.tileLavaDeath[Type] = true;
-			TileID.Sets.DisableSmartCursor[Type] = true;
+
+			TileID.Sets.MultiTileSway[Type] = true;
 
 			TileObjectData.newTile.CopyFrom(TileObjectData.Style3x3);
 			TileObjectData.newTile.CoordinateHeights = new int[] { 16, 16, 16 };
@@ -46,7 +45,7 @@ namespace ClickerClass.Tiles.Mice
 			TileObjectData.newTile.LavaDeath = true;
 			TileObjectData.newTile.StyleHorizontal = false;
 			TileObjectData.newTile.StyleLineSkip = 2;
-			TileObjectData.newTile.DrawYOffset = DrawOffsetY;
+			TileObjectData.newTile.DrawYOffset = -2;
 			TileObjectData.addTile(Type);
 
 			AdjTiles = new int[] { TileID.Torches };
@@ -55,6 +54,12 @@ namespace ClickerClass.Tiles.Mice
 		}
 
 		public override bool CreateDust(int i, int j, ref int type) => false;
+
+		public override void SetDrawPositions(int i, int j, ref int width, ref int offsetY, ref int height, ref short tileFrameX, ref short tileFrameY)
+		{
+			//Due to MultiTileVine rendering the tile 2 pixels higher than expected for modded tiles using TileObjectData.DrawYOffset, we need to add 2 to fix the math for correct drawing
+			offsetY += 2;
+		}
 
 		public override void ModifyLight(int i, int j, ref float r, ref float g, ref float b)
 		{
@@ -67,24 +72,30 @@ namespace ClickerClass.Tiles.Mice
 			}
 		}
 
-		public override void PostDraw(int i, int j, SpriteBatch spriteBatch)
+		public override bool PreDraw(int i, int j, SpriteBatch spriteBatch)
 		{
 			Tile tile = Main.tile[i, j];
-			if (!TileDrawing.IsVisible(tile))
+
+			if (TileObjectData.IsTopLeft(tile))
 			{
-				return;
+				Main.instance.TilesRenderer.AddSpecialPoint(i, j, TileDrawing.TileCounterType.MultiTileVine);
 			}
 
+			return false;
+		}
+
+		public override void AdjustMultiTileVineParameters(int i, int j, ref float? overrideWindCycle, ref float windPushPowerX, ref float windPushPowerY, ref bool dontRotateTopTiles, ref float totalWindMultiplier, ref Texture2D glowTexture, ref Color glowColor)
+		{
+			Tile tile = Main.tile[i, j];
 			if (tile.TileFrameX < 54)
 			{
-				Vector2 zero = new Vector2(Main.offScreenRange, Main.offScreenRange);
-				if (Main.drawToScreen)
-				{
-					zero = Vector2.Zero;
-				}
-				int height = 16;
-				spriteBatch.Draw(glowmaskAsset.Value.Value, new Vector2(i * 16 - (int)Main.screenPosition.X, j * 16 - (int)Main.screenPosition.Y + DrawOffsetY) + zero, new Rectangle(tile.TileFrameX, tile.TileFrameY, 16, height), Color.White, 0f, Vector2.Zero, 1f, SpriteEffects.None, 0);
+				glowTexture = glowmaskAsset.Value.Value;
 			}
+
+			overrideWindCycle = null;
+			windPushPowerY = -2f;
+			dontRotateTopTiles = true;
+			totalWindMultiplier *= 0.5f;
 		}
 
 		public override void HitWire(int i, int j)

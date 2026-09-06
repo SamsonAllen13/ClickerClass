@@ -1,5 +1,6 @@
 using ClickerClass.Items.Accessories;
 using ClickerClass.Items.Weapons.Clickers;
+using ClickerClass.Prefixes.ClickerPrefixes;
 using System;
 using System.Collections.Generic;
 using Terraria;
@@ -9,11 +10,62 @@ using Terraria.IO;
 using Terraria.ModLoader;
 using Terraria.WorldBuilding;
 using ClickerClass.Utilities;
+using System.Linq;
 
 namespace ClickerClass
 {
 	public class ClickerWorld : ModSystem
 	{
+		private static int[] goodClickerWeaponPrefixes;
+
+		public override void OnModLoad()
+		{
+			goodClickerWeaponPrefixes = new[]
+			{
+				ModContent.PrefixType<Elite>(),
+				ModContent.PrefixType<Pro>(),
+			};
+
+			//Celebrationmk10 support
+			On_WorldGen.GiveItemGoodPrefixes += On_WorldGenOnGiveItemGoodPrefixes;
+		}
+
+		private static void On_WorldGenOnGiveItemGoodPrefixes(On_WorldGen.orig_GiveItemGoodPrefixes orig, Item item)
+		{
+			orig(item);
+
+			if (ClickerPrefix.DoConditionsApply(item))
+			{
+				PrefixItemFromOptions(item, goodClickerWeaponPrefixes);
+			}
+		}
+
+		//Copied from vanilla
+		private static void PrefixItemFromOptions(Item item, IEnumerable<int> options)
+		{
+			int prefix = item.prefix;
+			if (!item.Prefix(-3))
+			{
+				return;
+			}
+
+			List<int> list = new List<int>(options);
+			while (list.Count > 0)
+			{
+				int index = WorldGen.genRand.Next(list.Count);
+				int num = list[index];
+				item.Prefix(num);
+				if (item.prefix == num)
+				{
+					return;
+				}
+
+				list.RemoveAt(index);
+			}
+
+			item.Prefix(prefix);
+		}
+
 		public override void ModifyWorldGenTasks(List<GenPass> tasks, ref double totalWeight)
 		{
 			//Biome Chest
@@ -290,6 +342,7 @@ namespace ClickerClass
 					if (!chestLists.ContainsKey(style))
 					{
 						chestLists[style] = new List<Chest>();
+						ChestsWithNewItems[style] = new();
 					}
 
 					chestLists[style].Add(chest);
@@ -298,8 +351,7 @@ namespace ClickerClass
 
 			if (chestLists.ContainsKey(ChestStyle.Gold))
 			{
-				//Make it more likely to appear by adding twice
-				ReplaceRareItemsInChests(chestLists[ChestStyle.Gold], new int[] { ModContent.ItemType<EnchantedLED>(), ModContent.ItemType<EnchantedLED>() });
+				ReplaceRareItemsInChests(chestLists[ChestStyle.Gold], new int[] { ModContent.ItemType<EnchantedLED>() }, extraItemCountFillPercent: 0.4f);
 
 				var pyramidChests = new List<Chest>();
 				foreach (var chest in chestLists[ChestStyle.Gold])
@@ -310,7 +362,10 @@ namespace ClickerClass
 					}
 				}
 
-				AddRareItemToChests(pyramidChests, ModContent.ItemType<PharaohsClicker>(), 1f);
+				if (pyramidChests.Count > 0)
+				{
+					ReplaceRareItemsInChests(pyramidChests, new int[] { ModContent.ItemType<PharaohsClicker>() });
+				}
 			}
 
 			if (chestLists.ContainsKey(ChestStyle.DeadMans))
@@ -342,144 +397,54 @@ namespace ClickerClass
 			{
 				ReplaceRareItemsInChests(chestLists[ChestStyle.LockedShadow], new int[] { ModContent.ItemType<UmbralClicker>() });
 			}
-		}
 
-		public static void AddRareItemToChests(IList<Chest> chestList, int newItem, float chance, int min = 1, int max = 1)
-		{
-			for (int i = 0; i < chestList.Count; i++)
+			if (ChestDebugging)
 			{
-				if (WorldGen.genRand.NextFloat() > chance)
+				//report rates
+				ChestLogging("####### RARE ITEM REPORT (some chest entries will be empty since not all chest types are populated)");
+				foreach (var pair in ChestsWithNewItems)
 				{
-					continue;
+					int total = chestLists[pair.Key].Count;
+					int news = pair.Value.Count;
+					ChestLogging($"{pair.Key}: {news}/{total}");
 				}
 
-				Chest chest = chestList[i];
-				//if (CountFreeSlotsInChest(chest) == 0)
-				//{
-				//	//No space left, don't attempt shifting OR adding
-				//	continue;
-				//}
-
-				(int start, int end) = GetFirstConsecutiveItemChainIndexes(chest);
-				if (start == 0 && end == chest.item.Length - 1)
-				{
-					//No space left, don't attempt shifting OR adding
-					continue;
-				}
-				
-				if (!(end == -1 || start > 0 || end == chest.item.Length - 1))
-				{
-					//Don't shift if empty, first slot is not occupied, or chain ends on the last slot
-					ShiftSlotRangeBy1Up(chest, start, end);
-				}
-				//Else no point in shifting, just insert directly
-
-				//Insert in the now guaranteed empty slot
-				Item item = chest.item[0];
-				int stack = item.stack;
-				int maxExclusive = max + 1;
-				if (min > 0 && maxExclusive > min)
-				{
-					stack = max > min ? WorldGen.genRand.Next(min, maxExclusive) : min;
-				}
-				item.SetDefaults(newItem);
-				item.stack = stack;
+				ChestsWithNewItems.Clear();
 			}
 		}
 
-		public static int CountFreeSlotsInChest(Chest chest)
+		public static Dictionary<ChestStyle, HashSet<Chest>> ChestsWithNewItems = new Dictionary<ChestStyle, HashSet<Chest>>();
+
+		/// <summary>
+		/// Set to true to get some basic logging for chest loot placement and statistics
+		/// </summary>
+		private static bool ChestDebugging => false;
+
+		private static void ChestLogging(string message)
 		{
-			int count = 0;
-			for (int k = 0; k < chest.item.Length; k++)
+			if (ChestDebugging)
 			{
-				Item item = chest.item[k];
-				if (item == null || !item.IsAir)
-				{
-					continue;
-				}
-
-				count++;
-			}
-
-			return count;
-		}
-
-		public static (int start, int end) GetFirstConsecutiveItemChainIndexes(Chest chest)
-		{
-			int start = -1;
-			int end = -1;
-			for (int k = 0; k < chest.item.Length; k++)
-			{
-				Item item = chest.item[k];
-				if (item == null || item.IsAir)
-				{
-					if (end != -1)
-					{
-						//Found new empty slot: sequence has ended
-						break;
-					}
-
-					continue;
-				}
-
-				if (start == -1)
-				{
-					start = k;
-				}
-
-				end = k;
-			}
-
-			return (start, end);
-		}
-
-		public static void ShiftSlotRangeBy1Up(Chest chest, int start, int end)
-		{
-			//Start from the end (on the empty slot after), shift the slot one up, repeat
-			for (int k = end + 1; k > start; k--)
-			{
-				ref Item itemToShiftTo = ref chest.item[k];
-				Utils.Swap(ref chest.item[k], ref chest.item[k - 1]);
+				ClickerClass.mod.Logger.Info(message);
 			}
 		}
 
-		public static void ReplaceRareItemsInChests(IList<Chest> chestList, IList<int> itemsToPlaceInChests, int rareSlots = 1, Func<int, IList<Chest>> generateChestFunc = null)
+		//TODO 1.4.5 rename method, it no longer replaces, just shifts everything up a slot to insert the items in the given slot
+		public static void ReplaceRareItemsInChests(IList<Chest> chestList, IList<int> itemsToPlaceInChests, float extraItemCountFillPercent = 0.25f, Func<int, IList<Chest>> generateChestFunc = null)
 		{
-			Dictionary<int, List<Chest>> chestsWithItem = new Dictionary<int, List<Chest>>(); // A dictionary where the key is an item id, and the value is a list of chests the item is in
-			List<Chest> availableChests = new List<Chest>(); // A list of chests we can place our items into
+			//All chests in chestList are of the same style so just accessing first is fine
+			int styleNum = Main.tile[chestList[0].x, chestList[0].y].TileFrameX / 36;
+			ChestStyle style = (ChestStyle)styleNum;
+			string methodCall = $"{nameof(ReplaceRareItemsInChests)} for {style}";
+
+			ChestLogging($"{methodCall} #######");
+			ChestLogging($"{methodCall}, placing items: {string.Join(", ", itemsToPlaceInChests.Select(Lang.GetItemNameValue))}");
+
+			List<Chest> availableChests = new List<Chest>(chestList); // A list of chests we can place our items into
 
 			int itemCount = itemsToPlaceInChests.Count;
 			int itemChoice = 0;
 			int slot = 0;
-
-			for (int i = 0; i < chestList.Count; i++) // Loop through all chest in the list provided as a parameter
-			{
-				Chest chest = chestList[i];
-				if (chest.item[slot] == null || chest.item[slot].IsAir)
-				{
-					continue;
-				}
-
-				if (!chestsWithItem.ContainsKey(chest.item[slot].type)) // check if the item in the slot already has an entry in the dictionary
-				{
-					chestsWithItem[chest.item[slot].type] = new List<Chest>(); // if not, create it
-				}
-
-				chestsWithItem[chest.item[slot].type].Add(chest); // then we add the chest to the list of chests we can find the item in
-			}
-
-			foreach (var list in chestsWithItem.Values) // then, we loop through all entries in the dictionary
-			{
-				list.RemoveAt(WorldGen.genRand.Next(list.Count)); // and remove one chest from the list of chest in the current entry at random
-				if (list.Count > 0) // if the list still has chests left then an item generated in more than 1 chest
-				{
-					availableChests.AddRange(list); // so we add the chests left to the list of chests we can add items to
-				}
-			}
-
-			int itemsInChestsCount = chestsWithItem.Keys.Count;
-
-			// now comes the hard part
+			int itemsInChestsCount = availableChests.Count;
 
 			if (availableChests.Count < itemCount) // If we got bad luck and didn't get enough chests to place our items into
 			{
@@ -494,28 +459,6 @@ namespace ClickerClass
 						chestList.Add(chests[i]); // and also add them to the list provided as a parameter
 					}
 				}
-				else // if we didn't
-				{
-					availableChests = new List<Chest>(chestList); // we reset the list of available chests to the list of chest we were provided at the beginning
-					while (availableChests.Count > neededChests) // but remove chest at random until we only have enough chests to generate our items
-					{
-						availableChests.RemoveAt(WorldGen.genRand.Next(availableChests.Count));
-					}
-
-					for (int i = 0; i < availableChests.Count; i++) // then we loop through chests on the list
-					{
-						Chest chest = availableChests[i];
-						for (int k = chest.item.Length - 1; k > slot + rareSlots; k--) // then through all items in the chest, except for the ones specified as rare
-						{
-							chest.item[k] = chest.item[k - 1]; // and make room for our item
-						}
-
-						chest.item[slot + rareSlots] = new Item();
-						// this means that if for some reason a chest was full, the last item on the chest will be deleted... >:)
-					}
-					slot += rareSlots;
-					rareSlots = 1;
-				}
 			}
 
 			while (availableChests.Count > 0) // now we generate our items
@@ -524,31 +467,51 @@ namespace ClickerClass
 				Chest chest = availableChests[index]; // we chose a random chest on the list
 
 				// we check if we already added at least one of each item we wanted to add
-				if (itemChoice < itemCount || WorldGen.genRand.Next(itemsInChestsCount + itemCount) < itemCount) // if we did, we randomly generate a number to see if we can generate another one
+				// if all items added atleast once, then add new items in extraItemCountFillPercent of all remaining chests
+				int extraItemCount = Math.Max(0, itemsInChestsCount - itemCount);
+				extraItemCount = (int)(extraItemCount * extraItemCountFillPercent);
+				if (itemChoice < itemCount || itemChoice - itemCount < extraItemCount)
 				{
-					int tempRareSlots = rareSlots;
-					if (chest.item[slot].type == ItemID.FlareGun) // the flaregun is a special case, is the only item in vanilla that generates along with another item (flares) on a pool (gold chest) full of single rare items
+					if (!chest.item[slot].IsAir)
 					{
-						tempRareSlots = 2;
-					}
-
-					while (tempRareSlots > 1) // if the amount of slots the rare items take is higher than 1
-					{
-						for (int i = slot + tempRareSlots - 1; i < chest.item.Length - 1; i++) // since we are replacing the rare items, we remove all of them
+						//Find first free slot at the end, and then shift all items before it up 1 slot (covers adge cases where chest is full or an item is in the last slot)
+						int lastEmptySlot = -1;
+						for (int i = chest.item.Length - 1; i >= slot + 1; i--) //Find last empty slot
 						{
-							chest.item[i] = chest.item[i + 1];
+							if (!chest.item[i].IsAir || chest.item[i - 1].IsAir) continue;
+
+							lastEmptySlot = i;
+							break;
 						}
 
-						chest.item[chest.item.Length - 1] = new Item();
-						tempRareSlots--;
+						if (lastEmptySlot == -1)
+						{
+							//If there are no free slots, pick a random slot (that item in the slot will be gone)
+							lastEmptySlot = WorldGen.genRand.Next(1, chest.item.Length - 1);
+						}
+
+						for (int i = lastEmptySlot; i >= slot + 1; i--) //Shift all items up to lastEmptySlot by 1
+						{
+							chest.item[i] = chest.item[i - 1];
+						}
+
+						ChestLogging($"{methodCall}, item in slot before shifting: {Lang.GetItemNameValue(chest.item[slot].type)}");
 					}
+					else
+					{
+						ChestLogging($"{methodCall}, slot empty");
+					}
+					chest.item[slot] = new Item(); //detach item reference from next slot
 					chest.item[slot].SetDefaults(itemChoice < itemCount ? itemsToPlaceInChests[itemChoice] : WorldGen.genRand.Next(itemsToPlaceInChests)); // we replace the item in the slot with ours
 					chest.item[slot].Prefix(-1); // and prefix it for good measure
+
+					ChestLogging($"{methodCall}, placing item: {Lang.GetItemNameValue(chest.item[slot].type)}");
+
+					ChestsWithNewItems[style].Add(chest);
 					itemChoice++;
 				}
 				availableChests.RemoveAt(index); // then we remove the current chest from the list
 			}
-			return; // note that this doesn't handle cases where the list of chests provided as a parameter is smaller than the amount of items to generate
 		}
 	}
 }

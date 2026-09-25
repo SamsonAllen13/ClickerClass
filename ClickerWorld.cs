@@ -333,11 +333,7 @@ namespace ClickerClass
 						continue;
 					}
 
-					//Mushroom is not recongized as gold here for the sake of the 'Mycelium Clicker'
-					if (style == ChestStyle.Granite || style == ChestStyle.Marble) // consider all these as gold chests, since that's what vanilla does
-					{
-						style = ChestStyle.Gold;
-					}
+					style = GetMainChestStyleForLoot(style);
 
 					if (!chestLists.ContainsKey(style))
 					{
@@ -433,7 +429,7 @@ namespace ClickerClass
 		{
 			//All chests in chestList are of the same style so just accessing first is fine
 			int styleNum = Main.tile[chestList[0].x, chestList[0].y].TileFrameX / 36;
-			ChestStyle style = (ChestStyle)styleNum;
+			ChestStyle style = GetMainChestStyleForLoot((ChestStyle)styleNum);
 			string methodCall = $"{nameof(ReplaceRareItemsInChests)} for {style}";
 
 			ChestLogging($"{methodCall} #######");
@@ -512,6 +508,21 @@ namespace ClickerClass
 				}
 				availableChests.RemoveAt(index); // then we remove the current chest from the list
 			}
+		}
+
+		/// <summary>
+		/// Returns the representative chest style for loot generation
+		/// </summary>
+		public static ChestStyle GetMainChestStyleForLoot(ChestStyle style)
+		{
+			// Mushroom is not recongized as gold here for the sake of the 'Mycelium Clicker'
+			// consider all these as gold chests, since that's what vanilla does
+			if (style == ChestStyle.Granite || style == ChestStyle.Marble)
+			{
+				return ChestStyle.Gold;
+			}
+
+			return style;
 		}
 	}
 }

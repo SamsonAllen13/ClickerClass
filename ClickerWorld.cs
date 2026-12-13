@@ -313,12 +313,11 @@ namespace ClickerClass
 					continue;
 				}
 
-				int chestStyleOffset = 0;
+				int styleNum = tile.TileFrameX / 36;
 				if (tile.TileType == TileID.Containers2)
 				{
-					chestStyleOffset = (int)ChestStyle.Containers2Offset;
+					styleNum += (int)ChestStyle.Containers2Offset;
 				}
-				int styleNum = tile.TileFrameX / 36 + chestStyleOffset;
 
 				ChestStyle style = (ChestStyle)styleNum;
 				if (chestStyles.Contains(style))
@@ -424,18 +423,76 @@ namespace ClickerClass
 			}
 		}
 
+		// Only places in empty slots. Places items at the end
+		public static void AddItemToChests(IList<Chest> chestList, int newItem, float chance, int min = 1, int max = 1, bool oneGuaranteed = false, Func<Chest, bool> chestCondition = null)
+		{
+			if (oneGuaranteed)
+			{
+				// Place a guaranteed item into a single random chest
+				// Recursion resistant as parameter is set to false
+				AddItemToChests(new List<Chest> { WorldGen.genRand.Next(chestList) }, newItem, 1f, min, max, false, chestCondition);
+			}
+
+			List<Chest> availableChests = new List<Chest>(); // A list of chests we can place our items into
+			foreach (Chest chest in chestList)
+			{
+				// Only add chests that either don't have special conditions, or the conditions match
+				if (chestCondition == null || chestCondition.Invoke(chest))
+				{
+					availableChests.Add(chest);
+				}
+			}
+
+			for (int i = 0; i < availableChests.Count; i++)
+			{
+				Chest chest = availableChests[i];
+				for (int k = 0; k < chest.item.Length; k++)
+				{
+					Item item = chest.item[k];
+					if (item == null || !item.IsAir || WorldGen.genRand.NextFloat() > chance)
+					{
+						continue;
+					}
+
+					int stack = 1;
+					int maxExclusive = max + 1;
+					if (min > 0 && maxExclusive > min)
+					{
+						stack = max > min ? WorldGen.genRand.Next(min, maxExclusive) : min;
+					}
+					item.SetDefaults(newItem);
+					item.stack = stack;
+					item.Prefix(-1);
+					return;
+				}
+			}
+		}
+
 		//TODO 1.4.5 rename method, it no longer replaces, just shifts everything up a slot to insert the items in the given slot
-		public static void ReplaceRareItemsInChests(IList<Chest> chestList, IList<int> itemsToPlaceInChests, float extraItemCountFillPercent = 0.25f, Func<int, IList<Chest>> generateChestFunc = null)
+		public static void ReplaceRareItemsInChests(IList<Chest> chestList, IList<int> itemsToPlaceInChests, Func<Chest, bool> chestCondition = null, float extraItemCountFillPercent = 0.25f, Func<int, IList<Chest>> generateChestFunc = null)
 		{
 			//All chests in chestList are of the same style so just accessing first is fine
-			int styleNum = Main.tile[chestList[0].x, chestList[0].y].TileFrameX / 36;
+			Tile dummyTile = Main.tile[chestList[0].x, chestList[0].y];
+			int styleNum = dummyTile.TileFrameX / 36;
+			if (dummyTile.TileType == TileID.Containers2)
+			{
+				styleNum += (int)ChestStyle.Containers2Offset;
+			}
 			ChestStyle style = GetMainChestStyleForLoot((ChestStyle)styleNum);
 			string methodCall = $"{nameof(ReplaceRareItemsInChests)} for {style}";
 
 			ChestLogging($"{methodCall} #######");
 			ChestLogging($"{methodCall}, placing items: {string.Join(", ", itemsToPlaceInChests.Select(Lang.GetItemNameValue))}");
 
-			List<Chest> availableChests = new List<Chest>(chestList); // A list of chests we can place our items into
+			List<Chest> availableChests = new List<Chest>(); // A list of chests we can place our items into
+			foreach (Chest chest in chestList)
+			{
+				// Only add chests that either don't have special conditions, or the conditions match
+				if (chestCondition == null || chestCondition.Invoke(chest))
+				{
+					availableChests.Add(chest);
+				}
+			}
 
 			int itemCount = itemsToPlaceInChests.Count;
 			int itemChoice = 0;
@@ -449,10 +506,14 @@ namespace ClickerClass
 				{
 					// if we did, we just generate enough to add our items
 					IList<Chest> chests = generateChestFunc(neededChests);
-					availableChests.AddRange(chests); // then we add the chests to our list
-					for (int i = 0; i < chests.Count; i++)
+					foreach (Chest chest in chests)
 					{
-						chestList.Add(chests[i]); // and also add them to the list provided as a parameter
+						// Only add chests that either don't have special conditions or the conditions match
+						if (chestCondition == null || chestCondition.Invoke(chest))
+						{
+							availableChests.Add(chest); // then we add the chests to our list
+							chestList.Add(chest); // and also add them to the list provided as a parameter
+						}
 					}
 				}
 			}
